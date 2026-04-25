@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CatWatch — LJ Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a26;
+    --border: #2a2a40;
+    --accent: #c8f564;
+    --accent2: #6478f5;
+    --accent3: #f564b8;
+    --text: #e8e8f0;
+    --muted: #6b6b8a;
+    --danger: #f56464;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: 
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.3;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 48px;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .header-left h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .header-left p {
+    color: var(--muted);
+    font-size: 0.75rem;
+    margin-top: 8px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 8px 16px;
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  /* Loading state */
+  #loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 400px;
+    gap: 16px;
+  }
+
+  .loader {
+    width: 48px;
+    height: 48px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  #loading p {
+    color: var(--muted);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* Error state */
+  #error {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--danger);
+    border-radius: 12px;
+    padding: 24px;
+    text-align: center;
+    color: var(--danger);
+    font-size: 0.85rem;
+  }
+
+  /* Main content */
+  #content { display: none; }
+
+  /* Stat cards */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+    animation: fadeUp 0.6s ease both;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+
+  .stat-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  .stat-card::after {
+    content: '';
+    position: absolute;
+    top: 0; right: 0;
+    width: 60px; height: 60px;
+    border-radius: 0 16px 0 60px;
+    opacity: 0.08;
+  }
+
+  .stat-card:nth-child(1)::after { background: var(--accent); }
+  .stat-card:nth-child(2)::after { background: var(--accent2); }
+  .stat-card:nth-child(3)::after { background: var(--accent3); }
+  .stat-card:nth-child(4)::after { background: var(--danger); }
+
+  .stat-label {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(1.8rem, 4vw, 2.8rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+
+  .stat-card:nth-child(1) .stat-value { color: var(--accent); }
+  .stat-card:nth-child(2) .stat-value { color: var(--accent2); }
+  .stat-card:nth-child(3) .stat-value { color: var(--accent3); }
+  .stat-card:nth-child(4) .stat-value { color: var(--text); }
+
+  .stat-sub {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+
+  /* Charts grid */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  @media (max-width: 768px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    animation: fadeUp 0.6s ease both;
+    animation-delay: 0.2s;
+  }
+
+  .chart-title {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .chart-wrap {
+    position: relative;
+    height: 220px;
+  }
+
+  /* Recent detections */
+  .recent-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    animation: fadeUp 0.6s ease both;
+    animation-delay: 0.3s;
+  }
+
+  .recent-title {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .detection-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+  }
+
+  .detection-row:last-child { border-bottom: none; }
+
+  .detection-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-top: 5px;
+    flex-shrink: 0;
+    box-shadow: 0 0 6px var(--accent);
+  }
+
+  .detection-info { flex: 1; min-width: 0; }
+
+  .detection-time {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .detection-location {
+    font-size: 0.85rem;
+    color: var(--text);
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .detection-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .label-tag {
+    font-size: 0.6rem;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 2px 8px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .label-tag.highlight {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    animation: fadeUp 0.6s ease both;
+    animation-delay: 0.5s;
+  }
+
+  /* Animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 8px var(--accent); }
+    50% { opacity: 0.5; box-shadow: 0 0 2px var(--accent); }
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .stat-card:nth-child(1) { animation-delay: 0.05s; }
+  .stat-card:nth-child(2) { animation-delay: 0.1s; }
+  .stat-card:nth-child(3) { animation-delay: 0.15s; }
+  .stat-card:nth-child(4) { animation-delay: 0.2s; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="header-left">
+      <h1>CatWatch</h1>
+      <p>LJ — 7-day behavioral monitor</p>
+    </div>
+    <div class="status-pill">
+      <div class="status-dot"></div>
+      Live
+    </div>
+  </header>
+
+  <div id="loading">
+    <div class="loader"></div>
+    <p>Fetching LJ data...</p>
+  </div>
+
+  <div id="error">
+    Failed to load data. Check that your API Gateway URL is correct and CORS is enabled.
+  </div>
+
+  <div id="content">
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Photos Taken</div>
+        <div class="stat-value" id="total-photos">—</div>
+        <div class="stat-sub">last 7 days</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">LJ Detected</div>
+        <div class="stat-value" id="detected-count">—</div>
+        <div class="stat-sub">confirmed sightings</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Detection Rate</div>
+        <div class="stat-value" id="detection-rate">—</div>
+        <div class="stat-sub">of all photos</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Top Location</div>
+        <div class="stat-value" id="top-location" style="font-size:1.4rem; padding-top:6px;">—</div>
+        <div class="stat-sub">where LJ hangs most</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Activity by Hour (UTC) — detections per hour</div>
+        <div class="chart-wrap">
+          <canvas id="hourChart"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Location Breakdown</div>
+        <div class="chart-wrap">
+          <canvas id="locationChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="recent-card">
+      <div class="recent-title">Recent Detections</div>
+      <div id="recent-list"></div>
+    </div>
+
+  </div>
+
+  <footer>
+    CatWatch &mdash; Powered by AWS Rekognition + DynamoDB &mdash; Refreshes on page load
+  </footer>
+
+</div>
+
+<script>
+  // ============================================================
+  // PASTE YOUR API GATEWAY URL HERE
+  // ============================================================
+  const API_URL = 'https://h1cdaiulf8.execute-api.us-east-1.amazonaws.com/prod/stats';
+  // ============================================================
+
+  // Chart color palette matching the CSS theme
+  const COLORS = {
+    accent:  '#c8f564',
+    accent2: '#6478f5',
+    accent3: '#f564b8',
+    danger:  '#f56464',
+    muted:   '#2a2a40',
+    text:    '#e8e8f0',
+  };
+
+  // Convert a UTC ISO timestamp to a readable local time string
+  function formatTime(isoString) {
+    const d = new Date(isoString);
+    return d.toLocaleString('en-US', {
+      month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit',
+      hour12: true
+    });
+  }
+
+  // Find the location with the highest count
+  function topLocation(locationCounts) {
+    return Object.entries(locationCounts)
+      .sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Unknown';
+  }
+
+  // Draw the hourly activity bar chart
+  function drawHourChart(byHour) {
+    const labels = Array.from({length: 24}, (_, i) => {
+      if (i === 0) return '12a';
+      if (i === 12) return '12p';
+      return i < 12 ? `${i}a` : `${i-12}p`;
+    });
+
+    new Chart(document.getElementById('hourChart'), {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          data: byHour,
+          backgroundColor: byHour.map(v => v > 0 ? COLORS.accent + 'cc' : COLORS.muted),
+          borderColor: byHour.map(v => v > 0 ? COLORS.accent : 'transparent'),
+          borderWidth: 1,
+          borderRadius: 4,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: {
+          backgroundColor: '#12121a',
+          borderColor: '#2a2a40',
+          borderWidth: 1,
+          titleColor: '#6b6b8a',
+          bodyColor: '#e8e8f0',
+          callbacks: {
+            title: items => `Hour ${items[0].label}`,
+            label: item => `${item.raw} detection${item.raw !== 1 ? 's' : ''}`
+          }
+        }},
+        scales: {
+          x: { grid: { color: '#2a2a4040' }, ticks: { color: '#6b6b8a', font: { family: 'Space Mono', size: 9 }, maxRotation: 0 } },
+          y: { grid: { color: '#2a2a4040' }, ticks: { color: '#6b6b8a', font: { family: 'Space Mono', size: 9 } }, beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  // Draw the location donut chart
+  function drawLocationChart(locationCounts) {
+    const entries = Object.entries(locationCounts).filter(([,v]) => v > 0);
+    const palette = [COLORS.accent, COLORS.accent2, COLORS.accent3, COLORS.danger, '#f5a664'];
+
+    new Chart(document.getElementById('locationChart'), {
+      type: 'doughnut',
+      data: {
+        labels: entries.map(([k]) => k),
+        datasets: [{
+          data: entries.map(([,v]) => v),
+          backgroundColor: entries.map((_, i) => palette[i % palette.length] + 'cc'),
+          borderColor: entries.map((_, i) => palette[i % palette.length]),
+          borderWidth: 1,
+          hoverOffset: 8,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '65%',
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: '#6b6b8a', font: { family: 'Space Mono', size: 10 }, padding: 16, boxWidth: 12 }
+          },
+          tooltip: {
+            backgroundColor: '#12121a',
+            borderColor: '#2a2a40',
+            borderWidth: 1,
+            titleColor: '#6b6b8a',
+            bodyColor: '#e8e8f0',
+          }
+        }
+      }
+    });
+  }
+
+  // Render the recent detections list
+  function renderRecent(recentDetections) {
+    const list = document.getElementById('recent-list');
+    if (!recentDetections.length) {
+      list.innerHTML = '<p style="color:var(--muted);font-size:0.8rem;">No recent detections.</p>';
+      return;
+    }
+
+    list.innerHTML = recentDetections.map(d => {
+      const topLabels = d.labels.slice(0, 6);
+      const tags = topLabels.map(l =>
+        `<span class="label-tag ${l === 'Cat' ? 'highlight' : ''}">${l}</span>`
+      ).join('');
+
+      return `
+        <div class="detection-row">
+          <div class="detection-dot"></div>
+          <div class="detection-info">
+            <div class="detection-time">${formatTime(d.timestamp)}</div>
+            <div class="detection-location">${d.location}</div>
+            <div class="detection-labels">${tags}</div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  // Main — fetch data and render everything
+  async function init() {
+    try {
+      const res = await fetch(API_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      // Populate stat cards
+      document.getElementById('total-photos').textContent = data.total_photos.toLocaleString();
+      document.getElementById('detected-count').textContent = data.cat_detected_count.toLocaleString();
+      document.getElementById('detection-rate').textContent = data.detection_rate + '%';
+      document.getElementById('top-location').textContent = topLocation(data.location_counts);
+
+      // Draw charts
+      drawHourChart(data.by_hour);
+      drawLocationChart(data.location_counts);
+
+      // Render recent list
+      renderRecent(data.recent_detections);
+
+      // Show content, hide loader
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('content').style.display = 'block';
+
+    } catch (err) {
+      console.error(err);
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('error').style.display = 'block';
+      document.getElementById('error').textContent = `Failed to load: ${err.message}`;
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>
