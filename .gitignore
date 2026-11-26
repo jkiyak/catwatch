@@ -1,0 +1,8 @@
+﻿spool/
+*.env
+__pycache__/
+.terraform/
+*.tfstate*
+cat-rows.json
+*.jpg
+*.png

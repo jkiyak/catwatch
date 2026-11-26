@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>catwatch zone drawer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical workbench tool, calm and clear
+   IDEA: a tracing sheet laid over a photo of the room
+   PICTURE: the room photo with coloured zone rectangles, at the top
+   COLOUR and TYPE: white or night ink ground, ultramarine accent, one hue per zone; Inter
+   LAYOUT: photo wide on the left, numbered steps in a column on the right; stacked on narrow screens */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--muted:light-dark(#5b5f6b,#a3a6b5);--line:light-dark(#d9dbe2,#2a2c3d);--panel:light-dark(#f4f5f8,#161827);--accent:light-dark(#1d2bd8,#8d95ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,40px) max(4vw,16px)}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 20px;max-width:70ch}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+@media(min-width:980px){.grid{grid-template-columns:minmax(0,1fr) 340px}}
+.stage{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;touch-action:none}
+.stage.over{outline:2px dashed var(--accent);outline-offset:-6px}
+canvas{display:block;width:100%;height:auto;cursor:crosshair}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted);pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme=dark] button.primary{color:#0d0e18}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.primary{color:#0d0e18}}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.file{display:inline-flex;align-items:center}.file input{position:absolute;opacity:0;width:1px;height:1px}
+input[type=text],textarea{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{font-family:ui-monospace,Consolas,monospace;font-size:13px;min-height:84px;resize:vertical}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chips button{min-height:36px;padding:0 10px;font-size:14px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+.sw{width:14px;height:14px;border-radius:3px;flex:none}
+.n{font-weight:600}.c{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+li button{margin-left:auto;min-height:36px;font-size:14px}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+.result{font-weight:600;margin-top:10px}
+.tog{display:inline-flex;gap:6px;align-items:center;font-size:15px;min-height:44px}
+.tog input{width:18px;height:18px}
+details{margin-top:10px}summary{cursor:pointer;font-size:14px;color:var(--muted);min-height:32px}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .15s}}
+</style>
+</head>
+<body>
+<main>
+<h1>Draw the zones of your room</h1>
+<p class="sub">Load a photo from the cat camera, drag a box around each spot the cat uses, name it, then copy the result into the Lambda's <code>ZONES_JSON</code> setting. The photo stays in your browser and is never uploaded.</p>
+
+<div class="grid">
+ <div>
+  <div class="stage" id="stage">
+   <canvas id="cv" width="1600" height="900" aria-label="Room photo with zones drawn on it"></canvas>
+   <div class="empty" id="empty">Choose a photo below, or drop one here.<br>You can also draw on the blank grid.</div>
+  </div>
+  <div class="bar">
+   <label class="file">Choose photo<input type="file" id="file" accept="image/*"></label>
+   <label class="tog"><input type="checkbox" id="gridT" checked> 10% grid</label>
+   <label class="tog"><input type="checkbox" id="quadT"> Quadrants</label>
+   <button id="undo" disabled>Undo last zone</button>
+  </div>
+ </div>
+
+ <div>
+  <section>
+   <h2>1. Plot your cat sightings</h2>
+   <textarea id="many" placeholder='Paste your sightings: aws dynamodb scan output, a list of rows, or a list of boxes like [{"left":0.2,"top":0.55,"width":0.12,"height":0.15}, ...]'></textarea>
+   <div class="bar"><button id="plot">Plot dots</button><button id="clearDots">Clear dots</button></div>
+   <p class="note" id="plotMsg">Each dot is the center of one cat box. Draw zones around where the dots bunch up.</p>
+  </section>
+
+  <section>
+   <h2>2. Name the box you drew</h2>
+   <input type="text" id="name" placeholder="e.g. couch" autocomplete="off">
+   <div class="chips" id="chips"></div>
+   <button class="primary" id="add" disabled>Add zone</button>
+   <p class="note" id="hint">Drag on the photo to draw a box.</p>
+  </section>
+
+  <section>
+   <h2>3. Your zones</h2>
+   <ul id="list"></ul>
+   <p class="note">If zones overlap, the one higher in this list wins. A cat outside every zone is logged as <b>floor</b>.</p>
+  </section>
+
+  <section>
+   <h2>4. Copy into the Lambda</h2>
+   <textarea id="out" readonly aria-label="ZONES_JSON value"></textarea>
+   <div class="bar"><button class="primary" id="copy">Copy ZONES_JSON</button><span id="copied" class="note" role="status"></span></div>
+   <details><summary>Load zones I already made</summary>
+    <textarea id="inZones" placeholder='{"bed": [0.05, 0.4, 0.45, 0.85]}'></textarea>
+    <div class="bar"><button id="load">Load</button><span id="loadMsg" class="note" role="status"></span></div>
+   </details>
+  </section>
+
+  <section>
+   <h2>5. Test one cat box</h2>
+   <textarea id="bb" placeholder='Paste a box from the Lambda log, e.g. {"width": 0.12, "height": 0.15, "left": 0.2, "top": 0.55}'></textarea>
+   <div class="bar"><button id="test">Show it</button><button id="clearTest">Clear</button></div>
+   <div class="result" id="res" role="status"></div>
+  </section>
+ </div>
+</div>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const HUES = ['#e4572e', '#2a3be0', '#17a398', '#f2a541', '#9b5de5', '#d81159', '#3a86ff', '#6a994e'];
+  const PRESETS = ['bed', 'couch', 'rug', 'desk chair', 'tv stand', 'doorway', 'food bowls', 'window'];
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const slug = s => s.trim().toLowerCase().replace(/\s+/g, '_');
+
+  let img = null, zones = [], drag = null, pending = null, testBox = null, dots = [];
+
+  // Turn DynamoDB-typed JSON ({"S": "x"}, {"N": "1"}, {"M": {...}}, {"L": [...]}) into plain values
+  const TYPED = new Set(['S', 'N', 'BOOL', 'NULL', 'M', 'L']);
+  function plain(v) {
+    if (Array.isArray(v)) return v.map(plain);
+    if (v && typeof v === 'object') {
+      const ks = Object.keys(v);
+      if (ks.length === 1 && TYPED.has(ks[0])) {
+        const k = ks[0], x = v[k];
+        if (k === 'S' || k === 'BOOL') return x;
+        if (k === 'N') return Number(x);
+        if (k === 'NULL') return null;
+        if (k === 'M') return Object.fromEntries(Object.entries(x).map(([a, b]) => [a, plain(b)]));
+        return x.map(plain);
+      }
+      return Object.fromEntries(Object.entries(v).map(([a, b]) => [a, plain(b)]));
+    }
+    return v;
+  }
+  const CAT = new Set(['cat', 'kitten', 'feline']);
+  // Find every {left, top, width, height} box, any letter case. Inside a raw Rekognition
+  // label list, only Cat/Kitten/Feline boxes count (furniture has boxes too).
+  function findBoxes(v, out) {
+    if (Array.isArray(v)) { v.forEach(x => findBoxes(x, out)); return out; }
+    if (!v || typeof v !== 'object') return out;
+    const low = Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toLowerCase(), x]));
+    if (['left', 'top', 'width', 'height'].every(k => typeof low[k] === 'number')) {
+      out.push({l: low.left, t: low.top, w: low.width, h: low.height}); return out;
+    }
+    if (typeof low.name === 'string' && Array.isArray(low.instances) && !CAT.has(low.name.toLowerCase())) return out;
+    if (low.cat_detected === false || low.cat_found === false) return out;
+    Object.values(v).forEach(x => findBoxes(x, out));
+    return out;
+  }
+  try { zones = JSON.parse(localStorage.getItem('catwatch-zones') || '[]'); } catch (e) { zones = []; }
+  if (!Array.isArray(zones)) zones = [];
+
+  function save() { try { localStorage.setItem('catwatch-zones', JSON.stringify(zones)); } catch (e) {} }
+
+  function fit() {
+    cv.width = img ? img.naturalWidth : 1600;
+    cv.height = img ? img.naturalHeight : 900;
+    draw();
+  }
+
+  function rect(l, t, r, b, col, label, dashed) {
+    const W = cv.width, H = cv.height, s = W / 800;
+    const x = l * W, y = t * H, w = (r - l) * W, h = (b - t) * H;
+    ctx.save();
+    ctx.globalAlpha = 0.18; ctx.fillStyle = col; ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1; ctx.lineWidth = 3 * s; ctx.strokeStyle = col;
+    if (dashed) ctx.setLineDash([10 * s, 6 * s]);
+    ctx.strokeRect(x, y, w, h);
+    if (label) {
+      ctx.setLineDash([]);
+      ctx.font = `600 ${14 * s}px Inter, system-ui, sans-serif`;
+      const tw = ctx.measureText(label).width, pad = 6 * s, th = 22 * s;
+      ctx.fillStyle = col; ctx.fillRect(x, y, tw + pad * 2, th);
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(label, x + pad, y + th / 2);
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    const W = cv.width, H = cv.height, s = W / 800;
+    ctx.clearRect(0, 0, W, H);
+    if (img) ctx.drawImage(img, 0, 0, W, H);
+    else { ctx.fillStyle = 'rgba(128,128,140,0.12)'; ctx.fillRect(0, 0, W, H); }
+
+    if ($('gridT').checked) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1 * s;
+      ctx.font = `${11 * s}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#fff';
+      ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 3 * s;
+      for (let i = 1; i < 10; i++) {
+        const x = (i / 10) * W, y = (i / 10) * H;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+        ctx.fillText((i / 10).toFixed(1), x + 3 * s, 13 * s);
+        ctx.fillText((i / 10).toFixed(1), 3 * s, y - 3 * s);
+      }
+      ctx.restore();
+    }
+    if ($('quadT').checked) {
+      ctx.save(); ctx.strokeStyle = 'rgba(255,214,10,0.9)'; ctx.lineWidth = 3 * s;
+      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+      ctx.restore();
+    }
+
+    zones.forEach((z, i) => rect(z.l, z.t, z.r, z.b, HUES[i % HUES.length], z.name, false));
+    if (dots.length) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,214,10,0.7)'; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 1.5 * s;
+      dots.forEach(d => { ctx.beginPath(); ctx.arc(d.x * W, d.y * H, 6 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); });
+      ctx.restore();
+    }
+    if (pending) rect(pending.l, pending.t, pending.r, pending.b, '#ffffff', 'new box', true);
+    if (testBox) {
+      const {l, t, r, b} = testBox;
+      rect(l, t, r, b, '#ffd60a', 'cat', true);
+      ctx.save(); ctx.fillStyle = '#ffd60a';
+      ctx.beginPath(); ctx.arc(((l + r) / 2) * cv.width, ((t + b) / 2) * cv.height, 7 * (cv.width / 800), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function counts() {
+    const c = Object.fromEntries(zones.map(z => [z.name, 0])); c.floor = 0;
+    dots.forEach(d => { c[zoneFor(d.x, d.y) === 'unzoned' ? 'floor' : zoneFor(d.x, d.y)]++; });
+    return c;
+  }
+
+  function render() {
+    const c = counts(), n = dots.length;
+    const share = k => n ? ` · ${c[k]} sightings (${Math.round(c[k] / n * 100)}%)` : '';
+    $('list').innerHTML = (zones.length ? zones.map((z, i) => `
+      <li><span class="sw" style="background:${HUES[i % HUES.length]}"></span>
+      <span><span class="n">${esc(z.name)}</span><span class="c">${share(z.name)}</span><br><span class="c">${r3(z.l)}, ${r3(z.t)} → ${r3(z.r)}, ${r3(z.b)}</span></span>
+      <button data-del="${i}" aria-label="Delete ${esc(z.name)}">Delete</button></li>`).join('')
+      : '<li class="note">No zones yet.</li>')
+      + (n && zones.length ? `<li><span class="sw" style="background:#888"></span><span><span class="n">floor</span><span class="c">${share('floor')}</span><br><span class="c">outside every zone</span></span></li>` : '');
+    $('out').value = JSON.stringify(Object.fromEntries(zones.map(z => [z.name, [r3(z.l), r3(z.t), r3(z.r), r3(z.b)]])));
+    $('undo').disabled = !zones.length;
+    $('add').disabled = !pending;
+    $('hint').textContent = pending ? 'Now type a name (or tap a preset) and add it.' : 'Drag on the photo to draw a box.';
+    save(); draw();
+  }
+
+  function frac(e) {
+    const R = cv.getBoundingClientRect();
+    return [clamp((e.clientX - R.left) / R.width), clamp((e.clientY - R.top) / R.height)];
+  }
+  cv.addEventListener('pointerdown', e => {
+    const [x, y] = frac(e); drag = {x, y}; pending = null; cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const [x, y] = frac(e);
+    pending = {l: Math.min(drag.x, x), t: Math.min(drag.y, y), r: Math.max(drag.x, x), b: Math.max(drag.y, y)};
+    draw();
+  });
+  cv.addEventListener('pointerup', () => {
+    if (!drag) return;
+    drag = null;
+    if (pending && (pending.r - pending.l < 0.01 || pending.b - pending.t < 0.01)) pending = null;
+    render();
+  });
+
+  $('chips').innerHTML = PRESETS.map(p => `<button data-p="${esc(p)}">${esc(p)}</button>`).join('');
+  $('chips').addEventListener('click', e => {
+    const p = e.target.closest('[data-p]'); if (!p) return;
+    $('name').value = p.dataset.p; if (pending) addZone();
+  });
+
+  function addZone() {
+    const name = slug($('name').value);
+    if (!pending || !name) { $('name').focus(); return; }
+    const z = {name, ...pending};
+    const at = zones.findIndex(q => q.name === name);
+    if (at >= 0) zones[at] = z; else zones.push(z);
+    pending = null; $('name').value = ''; render();
+  }
+  $('add').addEventListener('click', addZone);
+  $('name').addEventListener('keydown', e => { if (e.key === 'Enter') addZone(); });
+
+  $('list').addEventListener('click', e => {
+    const d = e.target.closest('[data-del]'); if (!d) return;
+    zones.splice(Number(d.dataset.del), 1); render();
+  });
+  $('undo').addEventListener('click', () => { zones.pop(); render(); });
+  $('gridT').addEventListener('change', draw);
+  $('quadT').addEventListener('change', draw);
+
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('out').value); $('copied').textContent = 'Copied.'; }
+    catch (e) { $('out').select(); $('copied').textContent = 'Selected. Press Ctrl+C to copy.'; }
+  });
+
+  $('load').addEventListener('click', () => {
+    try {
+      const o = JSON.parse($('inZones').value);
+      const next = Object.entries(o).map(([name, v]) => {
+        if (!Array.isArray(v) || v.length !== 4 || v.some(n => typeof n !== 'number')) throw new Error(name);
+        return {name: slug(name), l: v[0], t: v[1], r: v[2], b: v[3]};
+      });
+      zones = next; $('loadMsg').textContent = `Loaded ${next.length} zones.`; render();
+    } catch (e) { $('loadMsg').textContent = 'That does not look like ZONES_JSON.'; }
+  });
+
+  function zoneFor(cx, cy) {
+    const z = zones.find(q => q.l <= cx && cx <= q.r && q.t <= cy && cy <= q.b);
+    return z ? z.name : (zones.length ? 'floor' : 'unzoned');
+  }
+  $('test').addEventListener('click', () => {
+    try {
+      const o = JSON.parse($('bb').value);
+      const g = k => { const v = o[k] ?? o[k[0].toUpperCase() + k.slice(1)]; if (typeof v !== 'number') throw new Error(k); return v; };
+      const l = g('left'), t = g('top'), w = g('width'), h = g('height');
+      testBox = {l, t, r: l + w, b: t + h};
+      const cx = l + w / 2, cy = t + h / 2;
+      $('res').textContent = `Center at (${r3(cx)}, ${r3(cy)}) → zone: ${zoneFor(cx, cy)}`;
+      draw();
+    } catch (e) { $('res').textContent = 'Paste a box with left, top, width and height.'; }
+  });
+  $('clearTest').addEventListener('click', () => { testBox = null; $('res').textContent = ''; draw(); });
+
+  $('plot').addEventListener('click', () => {
+    try {
+      const boxes = findBoxes(plain(JSON.parse($('many').value)), []);
+      dots = boxes.map(b => ({x: b.l + b.w / 2, y: b.t + b.h / 2}));
+      $('plotMsg').textContent = boxes.length
+        ? `Plotted ${boxes.length} cat positions. Draw zones around the clusters; the counts update as you go.`
+        : 'Found no boxes in that. Do your rows save the bounding box? See the note in chat.';
+      render();
+    } catch (e) { $('plotMsg').textContent = 'That is not valid JSON. Paste the whole output, from the first { or [ to the last } or ].'; }
+  });
+  $('clearDots').addEventListener('click', () => { dots = []; $('plotMsg').textContent = 'Dots cleared.'; render(); });
+
+  function loadFile(f) {
+    if (!f || !f.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { img = im; $('empty').hidden = true; fit(); };
+    im.src = url;
+  }
+  $('file').addEventListener('change', e => loadFile(e.target.files[0]));
+  const st = $('stage');
+  st.addEventListener('dragover', e => { e.preventDefault(); st.classList.add('over'); });
+  st.addEventListener('dragleave', () => st.classList.remove('over'));
+  st.addEventListener('drop', e => { e.preventDefault(); st.classList.remove('over'); loadFile(e.dataTransfer.files[0]); });
+
+  render();
+}
+</script>
+</body>
+</html>

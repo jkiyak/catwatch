@@ -1,0 +1,14 @@
+[Unit]
+Description=catwatch cat camera
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=PI_USER
+WorkingDirectory=/home/PI_USER/catwatch
+ExecStart=/usr/bin/python3 /home/PI_USER/catwatch/catwatch.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
