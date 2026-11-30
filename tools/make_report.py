@@ -8,7 +8,9 @@ The heatmap uses one full room photo as its background; pass --no-room to leave 
 Run from your PC (needs boto3 and Pillow: `pip install boto3 pillow`):
     python make_report.py --profile sandbox
     python make_report.py --profile sandbox --since 2026-11-28T07:00 --until 2026-11-28T18:00
-    python make_report.py --profile sandbox --no-room
+    python make_report.py --profile sandbox --room-style blueprint   # safe to share: outlines on navy
+    python make_report.py --profile sandbox --room-style watercolor  # safe to share: soft colors + outlines
+    python make_report.py --profile sandbox --no-room              # no background at all
 """
 import argparse
 import base64
@@ -19,7 +21,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 import boto3
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 
 # ---------- data ----------
@@ -60,6 +62,41 @@ def crop_to_cat(img, box, pad=1.2, out_w=420):
     return crop
 
 
+def edge_strength(img):
+    """0-255 map of the room's strong outlines (furniture, walls), with wall/ceiling grain smoothed away."""
+    small = ImageOps.grayscale(img).resize((480, max(1, img.height * 480 // img.width)))
+    small = small.filter(ImageFilter.GaussianBlur(1.2))
+    edges = small.filter(ImageFilter.FIND_EDGES).point(lambda v: 0 if v < 12 else min(255, v * 8))
+    return edges.resize(img.size, Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.8))
+
+
+def sketch(img):
+    """Grey pencil lines on white."""
+    lines = ImageOps.invert(edge_strength(img))
+    return Image.merge("RGB", [lines.point(lambda v: int(120 + v * 0.53))] * 3)
+
+
+def blueprint(img):
+    """Light-blue lines on deep navy, like an architect's plan."""
+    e = edge_strength(img)
+    navy, ink = (18, 34, 66), (150, 205, 255)
+    return Image.merge("RGB", [e.point(lambda v, a=a, b=b: int(a + (b - a) * v / 255)) for a, b in zip(navy, ink)])
+
+
+def watercolor(img):
+    """Soft blurred colors with the furniture outlines drawn over them."""
+    wash = blur(img)
+    wash = Image.blend(wash, Image.new("RGB", img.size, (250, 246, 238)), 0.35)  # lighten like paper
+    lines = ImageOps.invert(edge_strength(img)).point(lambda v: int(70 + v * 0.73))
+    return Image.composite(wash, Image.new("RGB", img.size, (60, 55, 50)), lines)
+
+
+def blur(img):
+    """Heavy blur: colors and big shapes only."""
+    small = img.resize((max(1, img.width // 24), max(1, img.height // 24)))
+    return small.resize(img.size, Image.BILINEAR).filter(ImageFilter.GaussianBlur(6))
+
+
 def data_uri(img, quality=82):
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=quality)
@@ -75,7 +112,7 @@ def pretty(zone):
     return zone.replace("_", " ")
 
 
-def build_html(summary, spots, dots, zones, room_uri, rhythm, hours):
+def build_html(summary, spots, dots, zones, room_uri, rhythm, hours, room_class="photo"):
     e = html.escape
     cards = "".join(f"""
       <article class="card">
@@ -93,7 +130,7 @@ def build_html(summary, spots, dots, zones, room_uri, rhythm, hours):
         f'<text x="{l * 100 + 0.6:.2f}%" y="{t * 100 + 3.2:.2f}%" class="zlabel">{e(pretty(name))}</text></g>'
         for name, (l, t, r, b) in zones.items())
     dot_svg = "".join(f'<circle cx="{x * 100:.2f}%" cy="{y * 100:.2f}%" r="1.1%" class="dot"/>' for x, y in dots)
-    room = (f'<img class="room" src="{room_uri}" alt="The room, seen from the camera">' if room_uri
+    room = (f'<img class="room {room_class}" src="{room_uri}" alt="The room, seen from the camera">' if room_uri
             else '<div class="room blank"></div>')
 
     peak = max((c for row in rhythm.values() for c in row.values()), default=1) or 1
@@ -124,9 +161,9 @@ h2{{font-size:22px;margin:44px 0 6px}} .lead{{color:var(--muted);margin:0 0 18px
 .rank{{position:absolute;right:14px;top:12px;color:var(--muted);font-weight:600}}
 .big{{font-size:28px;font-weight:700;margin:2px 0 0;color:var(--accent)}} .muted{{color:var(--muted);font-size:14px;margin:0}}
 .map{{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line)}}
-.room{{display:block;width:100%;filter:saturate(.55) brightness(.8)}} .room.blank{{aspect-ratio:16/9;background:var(--card)}}
+.room{{display:block;width:100%}} .room.photo{{filter:saturate(.55) brightness(.8)}} .room.blank{{aspect-ratio:16/9;background:var(--card)}}
 .map svg{{position:absolute;inset:0;width:100%;height:100%}}
-.zone{{fill:none;stroke:#fff;stroke-opacity:.55;stroke-width:1.5;stroke-dasharray:4 4}}
+.zone{{fill:none;stroke:#fff;stroke-opacity:.8;stroke-width:1.5;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px rgba(0,0,0,.7))}}
 .zlabel{{fill:#fff;font-size:12px;paint-order:stroke;stroke:#000;stroke-width:3px;stroke-opacity:.6}}
 .dot{{fill:var(--accent);fill-opacity:.55;stroke:#fff;stroke-opacity:.7;stroke-width:1}}
 .scroll{{overflow-x:auto}} table{{border-collapse:collapse;font-size:13px}}
@@ -170,8 +207,10 @@ def main():
     p.add_argument("--since", default="")
     p.add_argument("--until", default="")
     p.add_argument("--top", type=int, default=5)
-    p.add_argument("--name", default="LJ", help="LJ, for the page title")
-    p.add_argument("--no-room", action="store_true", help="leave out the room photo (for sharing)")
+    p.add_argument("--name", default="my cat", help="the cat's name, for the page title")
+    p.add_argument("--no-room", action="store_true", help="leave out the room photo (same as --room-style none)")
+    p.add_argument("--room-style", choices=["photo", "blueprint", "watercolor", "sketch", "blur", "none"], default="photo",
+                   help="heatmap background: the real photo, a privacy-safe sketch or blur, or nothing")
     p.add_argument("--room-key", default="", help="S3 key of the photo to use behind the heatmap")
     p.add_argument("--out", default="catwatch-report.html")
     args = p.parse_args()
@@ -213,8 +252,10 @@ def main():
 
     dots = [(b["left"] + b["width"] / 2, b["top"] + b["height"] / 2) for b in map(box_of, seen) if b]
 
+    if args.no_room:
+        args.room_style = "none"
     room_uri = None
-    if not args.no_room:
+    if args.room_style != "none":
         if args.room_key:  # you picked the background yourself
             bright = [{"s3_key": args.room_key}]
         else:
@@ -228,6 +269,9 @@ def main():
             try:
                 room = fetch(s3, args.bucket, r["s3_key"])
                 room.thumbnail((1400, 1400))
+                styles = {"sketch": sketch, "blueprint": blueprint, "watercolor": watercolor, "blur": blur}
+                if args.room_style in styles:
+                    room = styles[args.room_style](room)
                 room_uri = data_uri(room, quality=78)
                 break
             except Exception as ex:
@@ -245,7 +289,7 @@ def main():
         "photos": len(rows), "seen": len(seen), "top": top[0],
         "generated": datetime.now().strftime("%b %d, %Y %I:%M %p").replace(" 0", " "),
     }
-    page = build_html(summary, spots, dots, zones, room_uri, rhythm, hours)
+    page = build_html(summary, spots, dots, zones, room_uri, rhythm, hours, args.room_style)
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(page)
     print(f"Wrote {args.out}. Open it in your browser.")

@@ -1,3 +1,5 @@
+
+
 """Where does the cat hang out? Prints zone counts and an hour-by-hour breakdown
 from the catwatch-sightings table.
 

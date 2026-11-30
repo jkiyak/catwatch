@@ -15,6 +15,10 @@ the camera could actually see.
 ![DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)
 ![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-5-A22846?logo=raspberrypi&logoColor=white)
 
+**Live report: [LJ's favorite spots](https://d115iwatwvxugg.cloudfront.net)**, hosted on S3 + CloudFront.
+
+![CatWatch report: LJ's top spots, a heatmap over an illustrated map of the room, and his daily rhythm](docs/report-preview.png)
+
 ---
 
 ## How it works
@@ -26,13 +30,17 @@ flowchart LR
     L["Lambda<br/>catwatch-check-s3-upload"]
     R["Rekognition<br/>DetectLabels"]
     D[("DynamoDB<br/>catwatch-sightings")]
-    Rep["Reports<br/>zones, hours, light"]
+    Rep["make_report.py<br/>report page"]
+    Site[("S3 site bucket<br/>private")]
+    CF["CloudFront<br/>HTTPS + OAC"]
 
     Pi -->|upload + metadata| S3
     S3 -->|ObjectCreated event| L
     L <-->|is there a cat? where?| R
     L -->|one row per photo| D
     D --> Rep
+    Rep -->|index.html| Site
+    Site --> CF
 ```
 
 1. **Capture (edge).** A Python service on the Pi takes a photo every 5 minutes, plus extra photos on motion.
@@ -47,26 +55,26 @@ flowchart LR
    Outside every zone counts as `floor`.
 5. **Store.** Every photo gets a row: sightings with zone, confidence, bounding box and brightness; no-cat photos
    as `not_seen` with brightness. That's what separates "he wasn't there" from "it was too dark to tell."
+6. **Publish.** `tools/make_report.py` builds a one-file report page (top spots with a cropped photo of him in each,
+   a heatmap, his hour-by-hour rhythm), uploaded to a private S3 bucket and served through CloudFront with Origin
+   Access Control. The public version draws the room from the zones instead of showing a real photo of it.
 
 ## Results so far
 
-From **623 photos** (Nov 23–27, 2026), the cat was seen in **87**:
+Counting only photos taken since the camera settled into its current spot (Nov 25 evening), LJ was seen in
+**39 of 484 photos**:
 
 | Spot | Sightings | Share |
 | --- | ---: | ---: |
-| Computer area | 28 | 32% |
-| Rug | 24 | 28% |
-| Food and water | 15 | 17% |
-| Couch | 7 | 8% |
-| Table | 6 | 7% |
+| Computer area (a box on a cushion by the desk) | 15 | 38% |
+| Food and water | 15 | 38% |
+| Rug | 6 | 15% |
+| Floor | 2 | 5% |
+| Bed | 1 | 3% |
 
-- **Feeding window:** the food bowls are his top spot from 2–4pm, including his longest single stay (20 min).
-- **Mornings and midday** he's mostly around the computer area.
-- **Evenings** (after about 6pm) aren't reliable yet: I'm home and moving around, which triggers motion photos
-  of me rather than him, and the room's light is uneven (see below).
-
-Reports come from `tools/cat_report.py`: sightings per zone, an hour-by-hour table with each hour's average
-light level, and his longest stays.
+- **He grazes.** Food sightings are spread across the day (6am, 8am, 11am, noon, 3pm, 5pm, 6pm), not one or two meals.
+- **The computer box** is his early-morning (around 5am) and early-afternoon (around 1pm) spot.
+- **Early numbers:** 39 sightings over about 3 days. A full week of undisturbed data comes next.
 
 ## What I've learned: known limits
 
@@ -76,6 +84,14 @@ light level, and his longest stays.
 - **Average brightness can mislead.** A lamp, window or TV raises the average while the cat sits in a dark patch.
 - **One camera can't see depth.** A box on a cushion and the chair next to it overlap from the camera's view, so I
   merged them into one `computer_area` zone rather than guess.
+- **The camera moved.** It was in a different spot on Nov 23 and 24. Sightings from those days landed in the wrong
+  zones, which made `computer_area` look far more popular than it is. I found it with `tools/camera_check.py`, which
+  compares the outlines in each day's photos against the photo the zones were drawn on, and excluded everything
+  before the camera settled (`--since 2026-11-25T19:00`).
+- **Zones must cover where the cat sits, not just the object.** When he eats, he sits in front of the bowls, so the
+  center of his box lands below them. Stretching the food zone moved 23 sightings from `rug` to `food_and_water`.
+- **CloudFront AccessDenied wasn't a permissions problem.** With a private bucket, a missing file also comes back as
+  AccessDenied. The bare domain failed until the distribution's default root object was set to `index.html`.
 - **Zone order matters.** Where zones overlap, the first listed wins, so small, specific zones go before big ones
   like `rug`.
 
@@ -103,10 +119,13 @@ pi/          Capture service (catwatch.py), systemd unit
 lambda/      live_function.py (runs on every new photo) and backfill_function.py (reprocesses old photos;
              a test event like {"prefix": "photos/2026/11/27/"} limits it to one day)
 tools/       zone-drawer.html   draw zones on a room photo, plot sightings, copy ZONES_JSON
+             make_report.py     builds the report page (photo, illustrated, blueprint... backgrounds)
+             camera_check.py    finds days when the camera moved, as a contact sheet of photos + scores
              cat_report.py      zones, hour-by-hour with light levels, longest stays
              rezone.py          re-assign zones from saved boxes (no Rekognition cost)
              backfill_boxes.py  one-time: add bounding boxes to older rows
 zones.json   current zones (same value as the Lambdas' ZONES_JSON)
+docs/        report-preview.png (README screenshot)
 ARCHITECTURE.md, SETUP.md   design notes and Pi setup guide
 ```
 
@@ -120,25 +139,25 @@ ARCHITECTURE.md, SETUP.md   design notes and Pi setup guide
 - [x] Every photo logged, with brightness, so "not seen" and "too dark" are distinguishable
 - [x] Reporting: top spots, hour-by-hour with light levels, longest stays
 - [x] Free re-zoning from saved boxes, and a one-day-at-a-time backfill
+- [x] Detected camera moves and limited the data to one consistent camera position
+- [x] Report page with cropped photos of him, a heatmap and his daily rhythm
+- [x] Hosted on S3 + CloudFront with Origin Access Control (bucket stays private), with a privacy-safe illustrated
+      room instead of a real photo
 
 **Next**
 
+- [ ] **Nightly rebuild:** an EventBridge schedule runs a Lambda that rebuilds the page from DynamoDB, uploads it and
+      refreshes CloudFront, so the site is always current
+- [ ] **Higher-resolution photos** (1920×1080 → 4608×2592) so he's detected more often when far from the camera
+- [ ] **A full week of data** from the fixed camera position, then spot-check `not_seen` photos to measure misses
 - [ ] **Cost guardrail:** an AWS Budget at $30/month with alerts at 50%, 80% and forecasted 100%
-- [ ] **850nm IR illuminator** for the NoIR camera, so evening and night photos are usable, then re-test the
-      photo that failed at 0.229 brightness
-- [ ] **Spot-check accuracy:** review a sample of `not_seen` photos to measure how often Rekognition misses him,
-      in daylight vs. low light
-- [ ] **Calibrate the "too dark" cutoff** from real data: the brightness where sightings stop
-- [ ] **Report page:** a generated HTML page with his top 5 spots, a cropped photo of him in each (cropped to his
-      bounding box, so the room isn't shown), a heatmap over the room, and his daily rhythm
-- [ ] **Hosted page:** publish that page on S3 + CloudFront, regenerated daily by a scheduled Lambda, with
-      cropped cat photos only and the photo bucket kept private
+- [ ] **850nm IR illuminator** so evening and night photos are usable
 
 **Later**
 
+- [ ] **Terraform** for the whole AWS side: buckets, table, Lambdas, roles, CloudFront
+- [ ] **GitHub Actions with OIDC** (no stored AWS keys) to deploy Lambda and Terraform changes on push
 - [ ] Skip unchanged and dark photos before calling Rekognition (the Pi metadata is already in place)
 - [ ] Ignore the TV's area in motion detection to cut junk photos
-- [ ] Merge the live and backfill functions into one, and share zones from one place (S3 or SSM Parameter Store)
-- [ ] API Gateway + Lambda `GET /stats` for a live dashboard
-- [ ] Rethink the DynamoDB key (day + time) so the dashboard can Query instead of Scan
-- [ ] Infrastructure as code with Terraform
+- [ ] Merge the live and backfill functions, and share zones from one place (S3 or SSM Parameter Store)
+- [ ] Rethink the DynamoDB key (day + time) so reports can Query instead of Scan
