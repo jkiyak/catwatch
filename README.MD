@@ -17,8 +17,6 @@ the camera could actually see.
 
 **Live report: [LJ's favorite spots](https://d115iwatwvxugg.cloudfront.net)**, hosted on S3 + CloudFront.
 
-![CatWatch report: LJ's top spots, a heatmap over an illustrated map of the room, and his daily rhythm](docs/report-preview.png)
-
 ---
 
 ## How it works
