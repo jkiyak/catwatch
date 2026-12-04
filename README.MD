@@ -113,6 +113,8 @@ LJ was seen in **63 of 997 photos**:
 - **Private bucket** with Block Public Access on. No credentials in this repo, and no photos of the apartment.
 - **Remote access** to the Pi goes through Tailscale. No ports are open to the internet.
 
+- **Hardened site.** CloudFront serves the report with AWS's managed SecurityHeadersPolicy (HSTS, no-sniff,frame protection), and a $30/month AWS Budget alerts me at 50%, 80% and forecasted 100%.
+
 ## Cost
 
 Rekognition is the only meaningful cost at **$0.001 per image**. At one photo every 5 minutes that's at most about
@@ -157,7 +159,7 @@ ARCHITECTURE.md, SETUP.md   design notes and Pi setup guide
 
 - [ ] **Nightly rebuild:** an EventBridge schedule runs a Lambda that rebuilds the page from DynamoDB, uploads it and
       refreshes CloudFront, so the site is always current
-- [ ] **Cost guardrail:** an AWS Budget at $30/month with alerts at 50%, 80% and forecasted 100%
+- [x] **Cost guardrail:** an AWS Budget at $30/month with alerts at 50%, 80% and forecasted 100%
 - [ ] **850nm IR illuminator** so evening and night photos are usable
 
 **Later**
