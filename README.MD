@@ -59,20 +59,27 @@ flowchart LR
 
 ## Results so far
 
-Counting only photos taken since the camera settled into its current spot (Nov 25 evening), LJ was seen in
-**39 of 484 photos**:
+Counting only photos taken since the camera settled into its current spot (Nov 25 evening through Dec 4),
+LJ was seen in **63 of 997 photos**:
 
 | Spot | Sightings | Share |
 | --- | ---: | ---: |
-| Computer area (a box on a cushion by the desk) | 15 | 38% |
-| Food and water | 15 | 38% |
-| Rug | 6 | 15% |
-| Floor | 2 | 5% |
-| Bed | 1 | 3% |
+| Food and water | 26 | 41% |
+| Computer area (a box on a cushion by the desk) | 15 | 24% |
+| Rug | 10 | 16% |
+| Floor | 4 | 6% |
+| Couch | 4 | 6% |
+| Table | 2 | 3% |
+| Bed | 1 | 2% |
+| Toy box | 1 | 2% |
 
-- **He grazes.** Food sightings are spread across the day (6am, 8am, 11am, noon, 3pm, 5pm, 6pm), not one or two meals.
-- **The computer box** is his early-morning (around 5am) and early-afternoon (around 1pm) spot.
-- **Early numbers:** 39 sightings over about 3 days. A full week of undisturbed data comes next.
+- **He grazes.** Food and water is his top spot, with visits spread across the day instead of one or two meals.
+- **The computer box was a phase.** All 15 of its sightings came in the first few days; he stopped using it after that.
+- **Busiest hours** are around 5am, 1pm and 5pm.
+- **Light is no longer the problem.** Every hour now averages 0.42 brightness or more, above the 0.30 "too dark" line.
+- **Not seen usually means out of view.** A random spot-check of 10 `not_seen` photos (`tools/spot_check.py`) found
+  him in none of them, so most of the 93% "not seen" is likely time spent where the camera can't see (under the bed, the
+  litter box), not Rekognition missing him.
 
 ## What I've learned: known limits
 
@@ -92,8 +99,7 @@ Counting only photos taken since the camera settled into its current spot (Nov 2
   AccessDenied. The bare domain failed until the distribution's default root object was set to `index.html`.
 - **Zone order matters.** Where zones overlap, the first listed wins, so small, specific zones go before big ones
   like `rug`.
-
-  - **Resolution change (Dec 4, 2026, 3:51pm):** photos went from 1920×1080 to the camera's full 4608×2592, to help
+- **Resolution change (Dec 4, 2026, 3:51pm):** photos went from 1920×1080 to the camera's full 4608×2592, to help
   detect LJ when he's far from the camera. Compare sighting rates before and after this point.
 
 ## Security
@@ -123,10 +129,10 @@ tools/       zone-drawer.html   draw zones on a room photo, plot sightings, copy
              make_report.py     builds the report page (photo, illustrated, blueprint... backgrounds)
              camera_check.py    finds days when the camera moved, as a contact sheet of photos + scores
              cat_report.py      zones, hour-by-hour with light levels, longest stays
+             spot_check.py      random sample of not_seen photos as a contact sheet, to measure misses
              rezone.py          re-assign zones from saved boxes (no Rekognition cost)
              backfill_boxes.py  one-time: add bounding boxes to older rows
 zones.json   current zones (same value as the Lambdas' ZONES_JSON)
-docs/        report-preview.png (README screenshot)
 ARCHITECTURE.md, SETUP.md   design notes and Pi setup guide
 ```
 
@@ -144,13 +150,13 @@ ARCHITECTURE.md, SETUP.md   design notes and Pi setup guide
 - [x] Report page with cropped photos of him, a heatmap and his daily rhythm
 - [x] Hosted on S3 + CloudFront with Origin Access Control (bucket stays private), with a privacy-safe illustrated
       room instead of a real photo
+- [x] A full week of data from the fixed camera position, plus a spot-check of `not_seen` photos to measure misses
+- [x] Higher-resolution photos (1920×1080 → 4608×2592) from Dec 4, 2026, 3:51pm
 
 **Next**
 
 - [ ] **Nightly rebuild:** an EventBridge schedule runs a Lambda that rebuilds the page from DynamoDB, uploads it and
       refreshes CloudFront, so the site is always current
-- [ ] **Higher-resolution photos** (1920×1080 → 4608×2592) so he's detected more often when far from the camera
-- [ ] **A full week of data** from the fixed camera position, then spot-check `not_seen` photos to measure misses
 - [ ] **Cost guardrail:** an AWS Budget at $30/month with alerts at 50%, 80% and forecasted 100%
 - [ ] **850nm IR illuminator** so evening and night photos are usable
 
