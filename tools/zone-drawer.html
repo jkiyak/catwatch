@@ -26,6 +26,9 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;overflow-wrap:an
 .stage.over{outline:2px dashed var(--accent);outline-offset:-6px}
 canvas{display:block;width:100%;height:auto;cursor:crosshair}
 .empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted);pointer-events:none}
+.empty[hidden]{display:none}
+.moves{display:flex;gap:4px;margin-left:auto}
+.moves button{min-height:36px;min-width:36px;padding:0 8px;font-size:14px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
 button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -45,7 +48,7 @@ li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid v
 li:first-child{border-top:0}
 .sw{width:14px;height:14px;border-radius:3px;flex:none}
 .n{font-weight:600}.c{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
-li button{margin-left:auto;min-height:36px;font-size:14px}
+li button{min-height:36px;font-size:14px}
 .note{font-size:14px;color:var(--muted);margin:8px 0 0}
 .result{font-weight:600;margin-top:10px}
 .tog{display:inline-flex;gap:6px;align-items:center;font-size:15px;min-height:44px}
@@ -92,7 +95,7 @@ details{margin-top:10px}summary{cursor:pointer;font-size:14px;color:var(--muted)
   <section>
    <h2>3. Your zones</h2>
    <ul id="list"></ul>
-   <p class="note">If zones overlap, the one higher in this list wins. A cat outside every zone is logged as <b>floor</b>.</p>
+   <p class="note">If zones overlap, the one higher in this list wins, so keep small zones above big ones (use ▲ ▼). A cat outside every zone is logged as <b>floor</b>.</p>
   </section>
 
   <section>
@@ -244,7 +247,11 @@ details{margin-top:10px}summary{cursor:pointer;font-size:14px;color:var(--muted)
     $('list').innerHTML = (zones.length ? zones.map((z, i) => `
       <li><span class="sw" style="background:${HUES[i % HUES.length]}"></span>
       <span><span class="n">${esc(z.name)}</span><span class="c">${share(z.name)}</span><br><span class="c">${r3(z.l)}, ${r3(z.t)} → ${r3(z.r)}, ${r3(z.b)}</span></span>
-      <button data-del="${i}" aria-label="Delete ${esc(z.name)}">Delete</button></li>`).join('')
+      <span class="moves">
+        <button data-up="${i}" aria-label="Move ${esc(z.name)} up" ${i === 0 ? 'disabled' : ''}>▲</button>
+        <button data-down="${i}" aria-label="Move ${esc(z.name)} down" ${i === zones.length - 1 ? 'disabled' : ''}>▼</button>
+        <button data-del="${i}" aria-label="Delete ${esc(z.name)}">Delete</button>
+      </span></li>`).join('')
       : '<li class="note">No zones yet.</li>')
       + (n && zones.length ? `<li><span class="sw" style="background:#888"></span><span><span class="n">floor</span><span class="c">${share('floor')}</span><br><span class="c">outside every zone</span></span></li>` : '');
     $('out').value = JSON.stringify(Object.fromEntries(zones.map(z => [z.name, [r3(z.l), r3(z.t), r3(z.r), r3(z.b)]])));
@@ -292,8 +299,11 @@ details{margin-top:10px}summary{cursor:pointer;font-size:14px;color:var(--muted)
   $('name').addEventListener('keydown', e => { if (e.key === 'Enter') addZone(); });
 
   $('list').addEventListener('click', e => {
-    const d = e.target.closest('[data-del]'); if (!d) return;
-    zones.splice(Number(d.dataset.del), 1); render();
+    const d = e.target.closest('[data-del]'), u = e.target.closest('[data-up]'), w = e.target.closest('[data-down]');
+    const swap = (i, j) => { if (j < 0 || j >= zones.length) return; [zones[i], zones[j]] = [zones[j], zones[i]]; render(); };
+    if (d) { zones.splice(Number(d.dataset.del), 1); render(); }
+    else if (u) swap(Number(u.dataset.up), Number(u.dataset.up) - 1);
+    else if (w) swap(Number(w.dataset.down), Number(w.dataset.down) + 1);
   });
   $('undo').addEventListener('click', () => { zones.pop(); render(); });
   $('gridT').addEventListener('change', draw);
