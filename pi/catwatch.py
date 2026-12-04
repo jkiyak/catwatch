@@ -68,7 +68,7 @@ class PiCamera:
         self.cam = Picamera2()
         flip = 1 if ROTATE == 180 else 0  # 180 degrees = flip both ways
         config = self.cam.create_video_configuration(
-            main={"size": (1920, 1080)},
+            main={"size": (4608, 2592)},
             lores={"size": (320, 240)},
             transform=Transform(hflip=flip, vflip=flip),
         )

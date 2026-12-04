@@ -93,6 +93,9 @@ Counting only photos taken since the camera settled into its current spot (Nov 2
 - **Zone order matters.** Where zones overlap, the first listed wins, so small, specific zones go before big ones
   like `rug`.
 
+  - **Resolution change (Dec 4, 2026, 3:51pm):** photos went from 1920×1080 to the camera's full 4608×2592, to help
+  detect LJ when he's far from the camera. Compare sighting rates before and after this point.
+
 ## Security
 
 - **Least privilege everywhere.** The Pi's IAM user can only upload to `photos/` in one bucket. The Lambda's role
