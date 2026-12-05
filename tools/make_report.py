@@ -121,7 +121,7 @@ def build_html(summary, spots, dots, zones, room_uri, rhythm, hours, room_class=
           <span class="rank">#{i + 1}</span>
           <h3>{e(pretty(s['zone']))}</h3>
           <p class="big">{s['pct']:.0f}%</p>
-          <p class="muted">{s['n']} sightings{(' · best at ' + e(s['when'])) if s['when'] else ''}</p>
+          <p class="muted">{s['n']} sightings{(' · photo from ' + e(s['when'])) if s['when'] else ''}</p>
         </div>
       </article>""" for i, s in enumerate(spots))
 
@@ -182,7 +182,7 @@ placed in a zone of the room by where his body is in the frame.</p>
 </div>
 
 <h2>His top {len(spots)} spots</h2>
-<p class="lead">Share of all sightings, with his clearest photo in each spot.</p>
+<p class="lead">Share of all sightings, with a recent photo of him in each spot.</p>
 <section class="cards">{cards}</section>
 
 <h2>Heatmap</h2>
@@ -212,6 +212,9 @@ def main():
     p.add_argument("--room-style", choices=["photo", "blueprint", "watercolor", "sketch", "blur", "none"], default="photo",
                    help="heatmap background: the real photo, a privacy-safe sketch or blur, or nothing")
     p.add_argument("--room-key", default="", help="S3 key of the photo to use behind the heatmap")
+    p.add_argument("--cards", choices=["newest", "best"], default="newest",
+                   help="photo on each top-spot card: newest = his most recent clear sighting there, "
+                        "best = the highest-confidence sighting in the whole date range")
     p.add_argument("--out", default="catwatch-report.html")
     args = p.parse_args()
 
@@ -240,7 +243,13 @@ def main():
     spots = []
     for zone in top:
         candidates = [r for r in seen if r["location"] == zone and box_of(r)]
-        best = max(candidates, key=lambda r: float(r.get("confidence", 0)), default=None)
+        if args.cards == "best":
+            best = max(candidates, key=lambda r: float(r.get("confidence", 0)), default=None)
+        else:
+            # rows are sorted oldest -> newest, so the last match is the most recent.
+            # Prefer a clear sighting (confidence 80+); if there isn't one, take the most recent of any.
+            clear = [r for r in candidates if float(r.get("confidence", 0)) >= 80]
+            best = (clear or candidates or [None])[-1]
         img_uri, when = None, ""
         if best:
             try:
